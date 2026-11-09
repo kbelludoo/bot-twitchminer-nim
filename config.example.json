@@ -1,0 +1,21 @@
+{
+  "accounts": [
+    {
+      "username": "YourUsername",
+      "authToken": "YOUR_TWITCH_AUTH_TOKEN",
+      "streamers": [
+        "gaules",
+        "alanzoka",
+        "baiano"
+      ],
+      "maxConcurrent": 2
+    }
+  ],
+  "settings": {
+    "checkIntervalSeconds": 60,
+    "autoClaimBonus": true,
+    "autoJoinRaid": true,
+    "followRaids": true,
+    "webDashboardPort": 3010
+  }
+}
