@@ -1,6 +1,17 @@
-import std/[asyncdispatch, tables, strutils]
+import std/[asyncdispatch, tables, strutils, times]
 import config, telemetry, twitch_gql
 import mini_ia
+
+proc cicloChecagemFuncionou*(checagensOk, errosGql: int): bool =
+  ## Sinal real do loop: ciclo de checagem GQL com mais respostas ok
+  ## do que erros = bom; empate ou maioria de erro = ruim. Ciclo sem
+  ## nenhuma checagem nao tem sinal e nao registra.
+  checagensOk > 0 and checagensOk > errosGql
+
+proc medidasChecagem*(errosGql, latenciaGqlMs, canaisAoVivo,
+                      checagensOk: float): MedidasTwitchMiner =
+  MedidasTwitchMiner(errosGql: errosGql, latenciaGqlMs: latenciaGqlMs,
+                     canaisAoVivo: canaisAoVivo, checagensOk: checagensOk)
 
 proc startManager*(cfg: Config, state: TelemetryState) {.async.} =
   state.addLog("Iniciando Twitch Miner Nim para " & $cfg.accounts.len & " conta(s)...")
@@ -38,7 +49,20 @@ proc startManager*(cfg: Config, state: TelemetryState) {.async.} =
       )
     state.statuses[uname] = accStatus
 
+  # Mini IA persistente do loop (molde do bot-template): medidas reais
+  # antes do intervalo, registrarResultado com o mesmo vetor quando o
+  # ciclo seguinte de checagens GQL mostra se o intervalo funcionou.
+  var ia = novaMiniIaTwitchMiner()
+  var errosRecentes = 0.0
+  var okRecentes = 0.0
+  var ultimaLatenciaMs = 0.0
+  var pendente = false
+  var medidasPendentes = MedidasTwitchMiner()
+
   while true:
+    var cicloOk = 0
+    var cicloErros = 0
+    var cicloLatenciaTotalMs = 0.0
     for acc in cfg.accounts:
       let uname = acc.username
       let token = acc.authToken
@@ -49,8 +73,11 @@ proc startManager*(cfg: Config, state: TelemetryState) {.async.} =
         if s.watching: watchingCount += 1
 
       for sm in acc.streamers:
+        let t0 = epochTime()
         try:
           let info = await getChannelInfo(token, sm)
+          cicloOk.inc()
+          cicloLatenciaTotalMs += (epochTime() - t0) * 1000.0
           if state.statuses[uname].streamers.hasKey(sm):
             var st = state.statuses[uname].streamers[sm]
             st.displayName = info.displayName
@@ -73,9 +100,27 @@ proc startManager*(cfg: Config, state: TelemetryState) {.async.} =
 
             state.statuses[uname].streamers[sm] = st
         except Exception:
-          discard
+          cicloErros.inc()
+          cicloLatenciaTotalMs += (epochTime() - t0) * 1000.0
 
-    # Mini IA deste programa ajusta a checagem a partir do configurado.
+    # Resultado real do ciclo que rodou apos o intervalo anterior.
+    if pendente and cicloOk + cicloErros > 0:
+      ia.registrarResultado(medidasPendentes,
+                            cicloChecagemFuncionou(cicloOk, cicloErros))
+      pendente = false
+    errosRecentes = errosRecentes * 0.8 + cicloErros.float
+    okRecentes = okRecentes * 0.8 + cicloOk.float
+    if cicloOk + cicloErros > 0:
+      ultimaLatenciaMs = cicloLatenciaTotalMs / (cicloOk + cicloErros).float
+    var canaisAoVivo = 0
+    for accStatus in state.statuses.values():
+      for s in accStatus.streamers.values():
+        if s.isLive: canaisAoVivo.inc()
+    let m = medidasChecagem(errosRecentes, ultimaLatenciaMs,
+                            canaisAoVivo.float, okRecentes)
+    # Mini IA ajusta a checagem a partir do configurado (sem dados: base).
     let baseInterval = if cfg.settings.checkIntervalSeconds > 0: cfg.settings.checkIntervalSeconds else: 60
-    let interval = novaMiniIaTwitchMiner().intervaloChecagemCanaisSeg(MedidasTwitchMiner(), base = baseInterval)
+    let interval = ia.intervaloChecagemCanaisSeg(m, base = baseInterval)
+    medidasPendentes = m
+    pendente = cicloOk + cicloErros > 0
     await sleepAsync(interval * 1000)

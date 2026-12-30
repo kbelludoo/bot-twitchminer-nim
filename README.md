@@ -39,3 +39,5 @@ Este programa tem uma mini IA dentro dele (`mini_ia.nim`), especialista somente 
 `ts=<epoch> entradas=<csv> ajuste=<saida> resultado=bom|ruim pesos=<hex ternário>`.
 Ao abrir, a mini IA relê o log e retoma os pesos da última linha
 válida, sem perder o que coletou; apagar o arquivo zera o aprendizado.
+
+**Aprendizado no loop:** em `manager.nim` a instancia e persistente e o sinal e real: ciclo de checagens GQL com mais respostas ok do que erros = `bom`, empate/maioria de erro = `ruim` (ciclo sem checagem nao registra), com medidas reais (erros/ok recentes com decaimento, latencia GQL media do ciclo, canais ao vivo); sem dados o intervalo segue o configurado.
