@@ -1,5 +1,6 @@
 import std/[asyncdispatch, tables, strutils]
 import config, telemetry, twitch_gql
+import mini_ia
 
 proc startManager*(cfg: Config, state: TelemetryState) {.async.} =
   state.addLog("Iniciando Twitch Miner Nim para " & $cfg.accounts.len & " conta(s)...")
@@ -74,5 +75,7 @@ proc startManager*(cfg: Config, state: TelemetryState) {.async.} =
         except Exception:
           discard
 
-    let interval = if cfg.settings.checkIntervalSeconds > 0: cfg.settings.checkIntervalSeconds else: 60
+    # Mini IA deste programa ajusta a checagem a partir do configurado.
+    let baseInterval = if cfg.settings.checkIntervalSeconds > 0: cfg.settings.checkIntervalSeconds else: 60
+    let interval = novaMiniIaTwitchMiner().intervaloChecagemCanaisSeg(MedidasTwitchMiner(), base = baseInterval)
     await sleepAsync(interval * 1000)
